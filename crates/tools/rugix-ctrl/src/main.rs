@@ -8,6 +8,7 @@ pub mod slot_db;
 pub mod state;
 pub mod system;
 pub mod system_state;
+pub mod tls_config;
 pub mod utils;
 
 pub fn main() {

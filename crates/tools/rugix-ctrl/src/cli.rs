@@ -35,6 +35,7 @@ use crate::http_source::HttpSource;
 use crate::overlay::overlay_dir;
 use crate::slot_db::{self, BlockProvider};
 use crate::system_state;
+use crate::tls_config::TlsConfig;
 use crate::utils::{clear_flag, reboot, set_flag, DEFERRED_SPARE_REBOOT_FLAG};
 
 fn create_rugix_state_directory() -> SystemResult<()> {
@@ -123,6 +124,9 @@ pub fn main() -> SystemResult<()> {
                     verify_signature,
                     root_cert,
                     disable_range_queries,
+                    client_cert,
+                    client_key,
+                    ca_cert,
                 } => {
                     let check_hash = check_hash.as_deref()
                             .map(|encoded_hash| -> SystemResult<ImageHash> {
@@ -196,6 +200,9 @@ pub fn main() -> SystemResult<()> {
                         *verify_signature,
                         root_cert,
                         *disable_range_queries,
+                        client_cert.as_ref(),
+                        client_key.as_ref(),
+                        ca_cert.as_ref(),
                     )?;
 
                     hooks
@@ -539,6 +546,9 @@ fn install_update_stream(
     verify_signature: bool,
     root_cert: &[PathBuf],
     disable_range_queries: bool,
+    client_cert: Option<&PathBuf>,
+    client_key: Option<&PathBuf>,
+    ca_cert: Option<&PathBuf>,
 ) -> SystemResult<UpdateRebootType> {
     if image.starts_with("http") {
         if check_hash.is_some() {
@@ -555,7 +565,22 @@ fn install_update_stream(
             }
         }
 
-        let mut bundle_source = HttpSource::new(image, !disable_range_queries && has_indices)?;
+        // Build TLS configuration if any certificate options were provided
+        let tls_config = if client_cert.is_some() || client_key.is_some() || ca_cert.is_some() {
+            Some(TlsConfig::new(
+                client_cert.cloned(),
+                client_key.cloned(),
+                ca_cert.cloned(),
+            ))
+        } else {
+            None
+        };
+
+        let mut bundle_source = HttpSource::new(
+            image,
+            !disable_range_queries && has_indices,
+            tls_config.as_ref(),
+        )?;
         let should_reboot = install_update_bundle(
             system,
             &mut bundle_source,
@@ -1292,6 +1317,15 @@ pub enum UpdateCommand {
         /// Disable the use of range queries for HTTP sources.
         #[clap(long)]
         disable_range_queries: bool,
+        /// Client certificate for mTLS authentication (PEM format).
+        #[clap(long)]
+        client_cert: Option<PathBuf>,
+        /// Client private key for mTLS authentication (PEM format).
+        #[clap(long)]
+        client_key: Option<PathBuf>,
+        /// Custom CA certificate bundle for server verification (PEM format).
+        #[clap(long)]
+        ca_cert: Option<PathBuf>,
     },
 }
 

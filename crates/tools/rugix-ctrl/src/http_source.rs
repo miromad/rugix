@@ -1,15 +1,17 @@
 use std::io::Read;
 
 use crate::system::SystemResult;
+use crate::tls_config::TlsConfig;
 use byte_calc::NumBytes;
 use reportify::{bail, ResultExt};
 use rugix_bundle::source::BundleSource;
 use tracing::error;
 use ureq::http::Response;
-use ureq::Body;
+use ureq::{Agent, Body};
 
 pub struct HttpSource {
     url: String,
+    agent: Agent,
     use_range_queries: bool,
     current_response: Option<Response<Body>>,
     content_length: Option<u64>,
@@ -43,11 +45,27 @@ impl DownloadStats {
 const MIN_CHUNK_SIZE: NumBytes = NumBytes::kibibytes(64);
 
 impl HttpSource {
-    pub fn new(url: &str, use_range_queries: bool) -> SystemResult<Self> {
+    pub fn new(
+        url: &str,
+        use_range_queries: bool,
+        tls_config: Option<&TlsConfig>,
+    ) -> SystemResult<Self> {
+        // Build the HTTP agent with optional TLS configuration
+        let agent = if let Some(tls_config) = tls_config {
+            let ureq_tls_config = tls_config.build_ureq_tls_config()?;
+            let config = ureq::config::Config::builder()
+                .tls_config(ureq_tls_config)
+                .build();
+            ureq::Agent::new_with_config(config)
+        } else {
+            ureq::Agent::new_with_defaults()
+        };
+
         // Try a request with a `Range` header and look at the response to determine the
         // content length and whether range requests are supported by the server.
         let (mut content_length, use_range_queries) = if use_range_queries {
-            ureq::get(url)
+            agent
+                .get(url)
                 .header("Range", "bytes=0-0")
                 .call()
                 .ok()
@@ -71,7 +89,8 @@ impl HttpSource {
 
         let (current_response, current_end) = if !use_range_queries {
             // Fetch the whole bundle all at once.
-            let response = ureq::get(url)
+            let response = agent
+                .get(url)
                 .call()
                 .whatever("unable to get bundle from URL")?;
             content_length = response
@@ -83,7 +102,8 @@ impl HttpSource {
             // Fetch a first chunk of the bundle.
             let first_chunk_size = MIN_CHUNK_SIZE.raw.min(content_length.unwrap());
             (
-                ureq::get(url)
+                agent
+                    .get(url)
                     .header("Range", format!("bytes=0-{}", first_chunk_size - 1))
                     .call()
                     .whatever("unable to get bundle from URL")?,
@@ -92,6 +112,7 @@ impl HttpSource {
         };
         Ok(Self {
             url: url.to_owned(),
+            agent,
             use_range_queries,
             content_length,
             current_response: Some(current_response),
@@ -179,7 +200,8 @@ impl BundleSource for HttpSource {
                 assert!(self.current_position < next_end);
                 self.current_response = Some(
                     // HTTP range headers are inclusive, hence, we need to subtract one.
-                    ureq::get(&self.url)
+                    self.agent
+                        .get(&self.url)
                         .header(
                             "Range",
                             format!("bytes={}-{}", self.current_position, next_end - 1),

@@ -117,6 +117,40 @@ wget -q -t 0 -O - <url to the bundle> | rugix-ctrl update install -
 
 This will retry downloading indefinitely. For further details, we refer to the manpage of `wget`.
 
+### Secure HTTPS Connections (mTLS)
+
+When downloading updates from private or internal update servers that require device authentication, Rugix Ctrl supports mutual TLS (mTLS) authentication.
+This allows devices to authenticate themselves to the update server using client certificates, providing an additional layer of security beyond standard HTTPS.
+
+To install an update with mTLS authentication, use the following options:
+
+```shell
+rugix-ctrl update install \
+  --client-cert /path/to/device-cert.pem \
+  --client-key /path/to/device-key.pem \
+  https://updates.example.com/system.rugixb
+```
+
+If your update server uses a custom Certificate Authority (CA) that is not in the system's trust store, you can specify a custom CA certificate:
+
+```shell
+rugix-ctrl update install \
+  --client-cert /path/to/device-cert.pem \
+  --client-key /path/to/device-key.pem \
+  --ca-cert /path/to/custom-ca.pem \
+  https://updates.example.com/system.rugixb
+```
+
+:::info
+mTLS authentication is fully compatible with [delta updates](./delta-updates.mdx).
+When using mTLS with HTTP range queries, Rugix Ctrl will use the same authenticated connection for all requests, allowing efficient delta updates over secure, authenticated connections.
+:::
+
+:::tip
+The mTLS options are optional.
+If not provided, Rugix Ctrl will use standard HTTPS without client authentication, relying on the system's trust store to verify the server certificate.
+:::
+
 ### Automatic Reboots
 
 Typically, Rugix Ctrl will reboot the device automatically when installing an update.

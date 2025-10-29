@@ -59,6 +59,12 @@ fi
 rugix-ctrl update install "$URL"
 ```
 
+:::tip
+Dynamic delta updates work seamlessly with [mTLS authentication](./over-the-air-updates.mdx#secure-https-connections-mtls).
+If your update server requires client certificate authentication, you can add the `--client-cert`, `--client-key`, and optionally `--ca-cert` options to the command above.
+Rugix Ctrl will use the same authenticated connection for all HTTP range queries, ensuring secure and efficient delta updates.
+:::
+
 ## Static Delta Updates
 
 Rugix's static delta updates require the pre-computation of explicit *patches* to go from the old version to the new version. This is done with Rugix Bundler's `delta` subcommand, which takes the old and the new update bundle and computes a patch bundle:
